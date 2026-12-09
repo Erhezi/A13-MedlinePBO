@@ -10,8 +10,9 @@ import numpy as np
 import pandas as pd
 
 
+# One row per Item (v1.13; was VendorItem + Item). An item can carry a different
+# VendorItem at each location, so VendorItem is listed, not grouped on.
 INVENTORY_AGGREGATION_KEYS = [
-    "VendorItem",
     "Item",
     "DefaultBuyUOM",
     "BuyUOMMultiplier",
@@ -34,9 +35,8 @@ def prepare_location_inventory_tables(df_inv, df_usage, df_plmusage):
     ipyc = df_inv.loc[df_inv["Location"] == "IPYCSTRM"].dropna(subset=["Item"])
     ipyc_qty = dict(zip(ipyc["Item"], ipyc["AvailableQty"]))
 
-    inconsistent_keys = _find_inventory_uom_inconsistencies(df_inv)
-    inconsistent_items = {item for _, item in inconsistent_keys}
-    df_uom_inconsistency = _build_uom_inconsistency_frame(df_inv, inconsistent_keys)
+    inconsistent_items = _find_inventory_uom_inconsistencies(df_inv)
+    df_uom_inconsistency = _build_uom_inconsistency_frame(df_inv, inconsistent_items)
 
     filtered_inventory = df_inv[
         ~(
@@ -65,18 +65,18 @@ def prepare_location_inventory_tables(df_inv, df_usage, df_plmusage):
 
 
 def _find_inventory_uom_inconsistencies(df_inv):
+    """Items whose StockUOM / DefaultBuyUOM / BuyUOMMultiplier differ across locations.
+
+    Keyed on Item alone (v1.13; was VendorItem + Item), so an item listed under
+    a different VendorItem at each location is still compared.
+    """
     uom_signatures = (
-        df_inv.groupby(["VendorItem", "Item"])[INVENTORY_CONSISTENCY_COLUMNS]
-        .nunique(dropna=False)
-        .reset_index()
+        df_inv.groupby("Item")[INVENTORY_CONSISTENCY_COLUMNS].nunique(dropna=False)
     )
-    inconsistent = uom_signatures[
-        (uom_signatures[INVENTORY_CONSISTENCY_COLUMNS] > 1).any(axis=1)
-    ]
-    return list(inconsistent[["VendorItem", "Item"]].itertuples(index=False, name=None))
+    return set(uom_signatures.index[(uom_signatures > 1).any(axis=1)])
 
 
-def _build_uom_inconsistency_frame(df_inv, inconsistent_keys):
+def _build_uom_inconsistency_frame(df_inv, inconsistent_items):
     cols = [
         "Location",
         "VendorItem",
@@ -88,21 +88,27 @@ def _build_uom_inconsistency_frame(df_inv, inconsistent_keys):
         "StockUOM",
         "report stamp",
     ]
-    if not inconsistent_keys:
+    if not inconsistent_items:
         return pd.DataFrame(columns=cols)
 
-    key_df = pd.DataFrame(inconsistent_keys, columns=["VendorItem", "Item"])
     return (
-        df_inv.merge(key_df, on=["VendorItem", "Item"], how="inner")[cols]
-        .sort_values(by=["VendorItem", "Item", "Location"])
+        df_inv.loc[df_inv["Item"].isin(inconsistent_items), cols]
+        .sort_values(by=["Item", "Location"])
         .reset_index(drop=True)
     )
 
 
+def _join_vendor_items(values):
+    """An item's distinct non-blank VendorItems across locations, e.g. 'BXTAT74631'."""
+    return ", ".join(sorted({v.strip() for v in values.dropna() if v.strip()}))
+
+
 def _aggregate_inventory(df_inv):
+    """Total inventory per Item across locations (one row per Item once UOMs agree)."""
     aggregated = (
         df_inv.groupby(INVENTORY_AGGREGATION_KEYS, dropna=False)
         .agg({
+            "VendorItem": _join_vendor_items,
             "AvailableQty": "sum",
             "OnOrderQty": "sum",
             "report stamp": "max",
@@ -173,14 +179,30 @@ def build_substitutes(df_plmlink, df_inv, df_usage, df_long_desc):
 
 # ── Step 2: merge PBO with inventory ────────────────────────────────
 
-def merge_inventory(df_pbo, df_ehc):
-    """Left-join the PBO file to the enriched inventory on Medline Item."""
+def merge_inventory(df_pbo, df_collect_item, df_ehc):
+    """Resolve each row's Item from its Medline Item, then left-join inventory on Item.
+
+    *df_collect_item* is the shared ``MEDLINE_ITEM_XREF`` read (v1.13, as in
+    Medline Allocation): one Item per Medline VendorItem, from
+    item_location_stg (IMDCSTRM, IPYCSTRM), MDM_VENDORITEM and CONTRACTLINE,
+    in that order of priority. Until v1.12 Medline Item had to equal the VendorItem
+    stocked at IMDCSTRM / IPYCSTRM, so a file listing another of the item's
+    numbers (H-T5LFHH, where IMDCSTRM stocks H-T5LF, both Item 103038) was
+    Not Matched.
+
+    ``Item`` is filled whenever it resolves; ``_merge`` is 'both' only when that
+    Item is in the IMDCSTRM / IPYCSTRM inventory. ``VendorItem`` is then the
+    item's VendorItem(s) at those locations.
+    """
     df_pbo = df_pbo.copy()
     df_pbo["Dummy ID"] = list(range(1, len(df_pbo) + 1))
-    return df_pbo.merge(
-        df_ehc,
-        left_on="Medline Item", right_on="VendorItem",
-        how="left", indicator=True,
+    xref = df_collect_item[["VendorItem", "Item"]].rename(
+        columns={"VendorItem": "Medline Item"}
+    )
+    df = df_pbo.merge(xref, on="Medline Item", how="left", validate="many_to_one")
+    return df.merge(
+        df_ehc[df_ehc["Item"].notna()], on="Item",
+        how="left", validate="many_to_one", indicator=True,
     )
 
 

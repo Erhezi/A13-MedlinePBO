@@ -68,9 +68,14 @@ def build_substitutes(df_plmlink, df_inv_agg, df_usage_agg, df_long_desc):
 
 
 def resolve_item_and_ea(df_mini, df_collect_item):
-    """Resolve the internal ``Item`` from ``Material #`` and add EA quantities."""
+    """Resolve the internal ``Item`` from ``Material #`` and add EA quantities.
+
+    *df_collect_item* is the shared ``MEDLINE_ITEM_XREF`` read (v1.10), one
+    Item per VendorItem, so each row keeps a single Item.
+    """
     df = df_mini.merge(
-        df_collect_item, left_on=["Material #"], right_on=["VendorItem"], how="left"
+        df_collect_item, left_on=["Material #"], right_on=["VendorItem"], how="left",
+        validate="many_to_one",
     )
 
     df["Weekly Allocation Qty (EA)"] = df["Weekly Allocation Qty"] * df["Material Qty"]

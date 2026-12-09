@@ -63,6 +63,16 @@ def fetch_tables(conn, locations, templates=BASE_TEMPLATES):
     for name, template in templates.items():
         sql = template.format(location_filter=location_filter)
         results[name] = pd.read_sql_query(sql, conn)
+
+    # The inventory read is a staging table (infor.item_location_stg) that is
+    # reloaded with each snapshot. Fail the run rather than report every
+    # item as Not Matched if it comes back empty (mid-reload or a failed load).
+    if "inventory" in results and results["inventory"].empty:
+        raise RuntimeError(
+            "The inventory read (PLMPreprocessorShared.infor.item_location_stg) "
+            f"returned no active rows for {', '.join(locations)}; the staging "
+            "table may be mid-reload or its last load failed."
+        )
     return results
 
 

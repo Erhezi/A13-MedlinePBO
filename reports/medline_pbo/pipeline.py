@@ -163,7 +163,7 @@ def run(config, secrets, ctx):
         tables["long_desc"],
     )
 
-    df_m = merge_inventory(df, df_ehc)
+    df_m = merge_inventory(df, tables["collect_item"], df_ehc)
     df_m = calculate_dioh_metrics(df_m, report_cfg["review_threshold"])
 
     df_msub = merge_substitutes(df_m, df_sub)

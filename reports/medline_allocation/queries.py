@@ -3,20 +3,17 @@
 Reuses the shared ``BASE_TEMPLATES`` (inventory / usage / PLM) and adds two
 report-specific reads:
 
-- ``collect_item`` — resolve a Medline ``VendorItem`` to its internal ``Item``.
+- ``collect_item`` — resolve a Medline ``VendorItem`` to its internal ``Item``
+  (v1.10: the shared ``MEDLINE_ITEM_XREF``, same as Medline PBO; was
+  CONTRACTLINE alone).
 - ``LOST_ALLOC_SQL`` — read prior weeks of this report's own helper table from
   the SCSFileIngestor database (parameterized by ``min_yearweek``, NOT location).
 """
 
-from src.queries import BASE_TEMPLATES
+from src.queries import BASE_TEMPLATES, MEDLINE_ITEM_XREF
 
 EXTRA_TEMPLATES = {
-    "collect_item": r"""
-        SELECT DISTINCT VendorItem, ItemNumber AS Item
-        FROM PLMPreprocessorShared.infor.CONTRACTLINE
-        WHERE ItemType = 'Itemmast'
-          AND VendorName LIKE '%Medline%'
-    """,
+    "collect_item": MEDLINE_ITEM_XREF,
 }
 
 # Fetched from the PLM server in one fetch_tables() call (collect_item has no

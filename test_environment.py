@@ -111,24 +111,24 @@ def test_database(config):
     except (pyodbc.Error, Exception) as exc:
         _record("2a  Connect to PLM source DB", False, str(exc))
 
-    # 2b — read infor.ITEM_LOCATION
+    # 2b — read infor.item_location_stg (the inventory source the reports use)
     if source_conn:
         try:
             cursor = source_conn.cursor()
             cursor.execute(
-                "SELECT TOP 1 * FROM PLMPreprocessorShared.infor.ITEM_LOCATION"
+                "SELECT TOP 1 * FROM PLMPreprocessorShared.infor.item_location_stg"
             )
             row = cursor.fetchone()
             _record(
-                "2b  Read infor.ITEM_LOCATION",
+                "2b  Read infor.item_location_stg",
                 row is not None,
                 "" if row else "Query returned no rows.",
             )
         except (pyodbc.Error, Exception) as exc:
-            _record("2b  Read infor.ITEM_LOCATION", False, str(exc))
+            _record("2b  Read infor.item_location_stg", False, str(exc))
     else:
         _record(
-            "2b  Read infor.ITEM_LOCATION", False, "Skipped — no source connection."
+            "2b  Read infor.item_location_stg", False, "Skipped — no source connection."
         )
 
     # 2c — read PLM.ItemLink

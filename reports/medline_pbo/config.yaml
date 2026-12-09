@@ -55,7 +55,7 @@ database:
     - "IPYCSTRM"
 
 report:
-  version: "1.12"
+  version: "1.13"
   # --------------------  new in v1.4 - 2026-03-18 --------------------
   # - Multi-location aggregation: IMDCSTRM + IPYCSTRM combined for inventory
   #   and usage so metrics reflect both sites.
@@ -141,6 +141,38 @@ report:
   # - The success email names the 3PL file used.
   # - "IPYCSTRM AvailableQty" is blank (was -1) when the item is not stocked
   #   at IPYCSTRM.
+  # ---------------------------------------------------------------------
+  # --------------------  new in v1.13 - 2026-12-09 --------------------
+  # - Item matching now works the same way as Medline Allocation (v1.10):
+  #   "Medline Item" is resolved to its Montefiore "Item" through the shared
+  #   MEDLINE_ITEM_XREF (src/queries.py): Medline vendor items from
+  #   infor.item_location_stg (IMDCSTRM, IPYCSTRM), active infor.MDM_VENDORITEM
+  #   rows and Itemmast infor.CONTRACTLINE rows. When one vendor item points to
+  #   several Items, the first source in that order wins (IMDCSTRM before
+  #   IPYCSTRM), then the latest update stamp. Example: SGE9717H is Item 111302,
+  #   which IMDCSTRM stocks under that number, not 114358 from MDM_VENDORITEM's
+  #   newer JIT tote row. Inventory is then joined on Item.
+  # - Until v1.12 "Medline Item" had to equal the VendorItem stocked at
+  #   IMDCSTRM / IPYCSTRM, so a file listing another of the item's numbers
+  #   (e.g. H-T5LFHH, where IMDCSTRM stocks H-T5LF; both Item 103038) was
+  #   "Not Matched".
+  # - Inventory (properties, set-up, AvailableQty / OnOrderQty) and "Inventory
+  #   Data As Of" now come from infor.item_location_stg, which holds only the
+  #   latest snapshot. Until v1.12 they read infor.ITEM_LOCATION with the
+  #   Active / Discontinued filter applied before picking the latest row, so an
+  #   item since made inactive or discontinued came back with its last active
+  #   snapshot (PRD5711103PF: 400 on hand from 2024-10-01; BXTAT74631: 226,100
+  #   from 2025-07). Such items are now "Not Matched" or lose that stale stock.
+  #   An empty inventory read fails the run.
+  # - Net on the 2026-12-08 file: matched rows 127 -> 297 (181 found by the
+  #   new item lookup; PRD5711103PF and 10 stale-only items dropped).
+  # - Inventory is totalled per Item across IMDCSTRM + IPYCSTRM (was per
+  #   VendorItem + Item), so an item listed under a different VendorItem at
+  #   each location now counts both sites' stock. "VendorItem" shows the item's
+  #   VendorItem(s) at those locations, comma-separated. The UOM integrity check
+  #   compares locations per Item for the same reason.
+  # - "Item" is filled whenever the Medline Item resolves, even when the item
+  #   is not stocked at IMDCSTRM / IPYCSTRM ("Not Matched").
   # ---------------------------------------------------------------------
 
   review_threshold: -10 # in days

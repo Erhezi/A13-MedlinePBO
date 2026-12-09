@@ -48,7 +48,7 @@ database:
     - "IPYCSTRM"
 
 report:
-  version: "1.9"
+  version: "1.10"
   # --------------------  new in v1.4 - 2026-07-15 --------------------
   # - add a desired-DIOH order block (yellow header, report.yellow_header_cols),
   #   populated for every row with an Item number resolved and matched to
@@ -102,6 +102,25 @@ report:
   #   AvailableQty at IPYCSTRM, blank when the item is not stocked there
   #   (thousands-separated; same change as PBO v1.11; showed -1 until
   #   2026-11-11)
+  # ---------------------------------------------------------------------
+  # --------------------  new in v1.10 - 2026-12-09 --------------------
+  # - "Material #" is resolved to "Item" through the shared MEDLINE_ITEM_XREF
+  #   (src/queries.py), the same lookup Medline PBO uses since v1.13: Medline
+  #   vendor items from infor.item_location_stg (IMDCSTRM, IPYCSTRM), active
+  #   infor.MDM_VENDORITEM rows and Itemmast infor.CONTRACTLINE rows (was
+  #   CONTRACTLINE alone). When one vendor item points to several Items, the
+  #   first source in that order wins (IMDCSTRM before IPYCSTRM), then the
+  #   latest update stamp, so each row gets one Item. Before, such a row was
+  #   repeated once per Item (SGE9717H: 111302 and 114358; now 111302, the
+  #   Item IMDCSTRM stocks under that number).
+  # - Inventory and "Inventory Data As Of" now come from
+  #   infor.item_location_stg (latest snapshot only), as in PBO v1.13. Until
+  #   v1.9 they read infor.ITEM_LOCATION with the Active / Discontinued filter
+  #   applied before picking the latest row, so an item since made inactive or
+  #   discontinued came back with its last active snapshot (MDS2585: 212,349 on
+  #   hand from a 2024-09 IPYCSTRM row). Such items are now "Not Matched".
+  #   An empty inventory read fails the run.
+  # - Net on the 2026-12-09 file, week 202650: matched rows 1,782 -> 1,710.
   # ---------------------------------------------------------------------
   output_dir: '\\montefiore.org\centralfiles\data\Procurement PMO\dli2\Medline Allocation'
   file_name_split_token: "Report"
