@@ -36,3 +36,7 @@ Desktop.ini
 # original .ipynb
 *.ipynb
 
+# Deployment summaries (one per deployment, written for documentation; kept local)
+deployment_summaries/
+deployment_summary*.md
+
