@@ -26,10 +26,15 @@ into one row (lots joined in Lot, earliest Expiration) and lists every lot
 separately for the MedlineLot table (see persistence.py). Medline's
 "# of Order Lines" counts lines, so it is checked against the folded rows.
 
+Medline sometimes creates a line's SAP delivery doc twice (seen 2026-12-10),
+and the file then lists the line once per delivery doc: every column repeats
+except the SAP Delv Doc columns (and Lot / Expiration). Before the lot fold,
+``drop_superseded_deliveries`` keeps only the latest delivery doc's rows.
+
 Checks that fail the run before anything is written: a missing column, no
 single-day Date Range, a data row missing Order # / Order Line, a line that
-repeats with anything other than Lot / Expiration differing, and an
-unparseable date / time / number. A "# of Order Lines" total that disagrees
+repeats with anything other than Lot / Expiration / SAP delivery doc
+differing, and an unparseable date / time / number. A "# of Order Lines" total that disagrees
 with the lines read is a warning that is also emailed (``Prepared.alerts``);
 a mismatch in the other totals, or a column outside SOURCE_COLUMNS (not
 loaded), is only a warning (ETL-health Error column).
@@ -86,6 +91,12 @@ LOT_LOAD_COLUMNS = LOT_KEY_COLUMNS + [
     LOT_COLUMN, EXPIRATION_COLUMN, "Order Create Date", "Manufacturer", "Mfr Item #",
     "Medline Item #", "Item Description",
 ]
+
+# A line's SAP delivery doc; when Medline creates it twice, the latest wins.
+DELIVERY_DOC_COLUMN = "SAP Delv Doc #"
+DELIVERY_DATE_COLUMN = "SAP Delv Doc Create Date"
+DELIVERY_TIME_COLUMN = "SAP Delv Doc Create Time"
+DELIVERY_COLUMNS = [DELIVERY_DOC_COLUMN, DELIVERY_DATE_COLUMN, DELIVERY_TIME_COLUMN]
 
 # What prepare() returns. *alerts* are the warnings (also in *warnings*) that
 # are emailed to notification.warning_recipients.
@@ -256,6 +267,55 @@ def check_totals(df, totals, source_name):
     return warnings, alerts
 
 
+def drop_superseded_deliveries(df):
+    """Keep only the latest SAP delivery doc of a line Medline delivered twice.
+
+    When Medline creates a line's delivery doc twice, the file lists the line
+    once per doc (seen 2026-12-10: line ('1151116224', '10'), docs 8336127560
+    at 10:06:04AM and 8336166270 at 12:06:04PM, all else equal). Where a
+    line's rows have more than one doc and differ only in DELIVERY_COLUMNS and
+    Lot / Expiration, the rows of its latest doc (by create date, then time,
+    then doc #) are kept and the others dropped; the kept rows then go through
+    ``split_lots`` as usual. A line with anything else differing is left as is,
+    for ``split_lots`` to reject.
+    """
+    keyed = df[LINE_KEY].notna().all(axis=1)
+    docs = df[keyed].groupby(LINE_KEY)[DELIVERY_DOC_COLUMN].transform("nunique")
+    multi_doc = df[keyed][docs.gt(1)]
+    if multi_doc.empty:
+        return df
+
+    rest = [
+        c for c in df.columns
+        if c not in DELIVERY_COLUMNS + [LOT_COLUMN, EXPIRATION_COLUMN]
+    ]
+    same_otherwise = multi_doc.groupby(LINE_KEY)[rest].nunique(dropna=False).le(1).all(axis=1)
+    keys = same_otherwise.index[same_otherwise]
+    redelivered = multi_doc[pd.MultiIndex.from_frame(multi_doc[LINE_KEY]).isin(keys)]
+    if redelivered.empty:
+        return df
+
+    by_time = redelivered.assign(
+        _date=pd.to_datetime(redelivered[DELIVERY_DATE_COLUMN], format="mixed"),
+        _time=pd.to_datetime(redelivered[DELIVERY_TIME_COLUMN], format="mixed"),
+    ).sort_values(["_date", "_time", DELIVERY_DOC_COLUMN], na_position="first", kind="stable")
+    # "last" skips blanks, and the rows are in delivery order
+    latest = by_time.groupby(LINE_KEY)[DELIVERY_DOC_COLUMN].transform("last")
+    superseded = by_time.index[by_time[DELIVERY_DOC_COLUMN].ne(latest)]
+
+    examples = []
+    for key, group in by_time.groupby(LINE_KEY, sort=False):
+        kept = latest[group.index[0]]
+        dropped = group.loc[group[DELIVERY_DOC_COLUMN].ne(kept), DELIVERY_DOC_COLUMN]
+        examples.append(f"{tuple(key)}: kept {kept}, dropped {dropped.drop_duplicates().tolist()}")
+    print(
+        f"NOTE: {len(keys)} order line(s) have their SAP delivery doc created more than "
+        f"once — kept the latest doc, dropped {len(superseded)} row(s): "
+        f"{'; '.join(examples[:10])}."
+    )
+    return df.drop(index=superseded).reset_index(drop=True)
+
+
 def split_lots(df, source_name):
     """Fold a line shipped from several lots into one row; list every lot.
 
@@ -270,7 +330,9 @@ def split_lots(df, source_name):
       in LOT_LOAD_COLUMNS.
 
     A line repeated with anything else differing is not a lot split: raise, as
-    a repeated key always did. Rows missing a key are left for validate_keys.
+    a repeated key always did. Lines whose delivery doc was created twice are
+    expected to be resolved already, by ``drop_superseded_deliveries``. Rows
+    missing a key are left for validate_keys.
     """
     df = df.drop_duplicates().reset_index(drop=True)
     by_expiry = (
@@ -294,7 +356,8 @@ def split_lots(df, source_name):
         examples = [tuple(k) for k in clash_keys.head(10).itertuples(index=False)]
         raise ValueError(
             f"{source_name}: {len(clash_keys)} order line(s) {LINE_KEY} repeat with values "
-            f"other than Lot / Expiration differing (not a lot split), e.g. {examples}."
+            f"other than Lot / Expiration / SAP delivery doc differing (not a lot split "
+            f"or a re-created delivery), e.g. {examples}."
         )
 
     combined = (
@@ -385,6 +448,7 @@ def prepare(file_path):
     report_date = parse_report_date(footer, source_name)
     print(f"Read {len(df)} row(s) from {source_name} (Report Date {report_date}).")
     df = medline_keys.strip_order_line(df, "Order Line")
+    df = drop_superseded_deliveries(df)
     df, lots = split_lots(df, source_name)
     warnings, alerts = check_totals(df, parse_totals(totals), source_name)
     warnings = column_warnings + warnings

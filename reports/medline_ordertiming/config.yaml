@@ -32,7 +32,7 @@ email:
   max_mail_age_minutes: 90
 
 report:
-  version: "1.2"
+  version: "1.3"
   # --------------------  v1.0 - 2026-11-16 --------------------
   # - one row per order line; source column names kept as-is (stripped,
   #   typos included); added PO (leading 10 digits of "PO#"), POLine
@@ -75,6 +75,17 @@ report:
   # - quantities stay line-level: a multi-lot line keeps its Order / Shipped
   #   Qty as listed (Medline repeats the line's totals on each lot row)
   # - 2026-11-17 reloaded from its last file (11-00-08): 3320 lines, 527 lots
+  # ---------------------------------------------------------------------
+  # --------------------  new in v1.3 - 2026-12-10 --------------------
+  # - the 2026-12-10 12-03-06 file failed: line ('1151116224', '10') was
+  #   listed twice, once per SAP delivery doc (8336127560 at 10:06 AM,
+  #   8336166270 at 12:06 PM), because Medline created the delivery twice
+  # - a line whose rows differ only in the SAP Delv Doc columns (and Lot /
+  #   Expiration) now keeps only its latest delivery doc's rows (by create
+  #   date, time, then doc #); the earlier doc's rows are dropped. Anything
+  #   else differing still fails the run
+  # - checked on all 408 raw / archived files: only that file changes
+  #   (1374 lines, matching its "# of Order Lines")
   # ---------------------------------------------------------------------
   # No Excel output. output_dir is used only by the monthly maintenance step,
   # to archive downloaded raw files older than this month.

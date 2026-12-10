@@ -64,9 +64,25 @@ lots joined with ` | `, earliest expiration first, and `Expiration` = the
 earliest. Every lot also goes to `MedlineLot`: one row per lot,
 `Lot Seq` 1..n by expiration then lot, PK (Order #, Order Line, Lot Seq),
 upserted with create / update stamps. A line that repeats with anything else
-differing, e.g. a line split across two deliveries, still fails the run,
-since we haven't seen one yet. 2026-11-17 was reloaded from its last file
+differing still fails the run. 2026-11-17 was reloaded from its last file
 (`11-00-08`, 3320 lines, 527 lots).
+
+### Delivery doc created twice (seen 2026-12-10)
+
+The 12-10 `12-03-06` file failed: line `('1151116224', '10')` appeared twice,
+identical except `SAP Delv Doc #` (8336127560 vs 8336166270) and
+`SAP Delv Doc Create Time` (10:06:04AM vs 12:06:04PM). Medline's SAP had
+created the delivery doc twice; `# of Order Lines` counted the line once.
+
+v1.3 (`ingestion.drop_superseded_deliveries`, run before `split_lots`): a line
+with more than one delivery doc, whose rows differ only in the three
+`SAP Delv Doc` columns (and Lot / Expiration), keeps only the rows of its
+latest doc (by create date, time, then doc #). The earlier doc's rows,
+including any lots on them, are dropped. A NOTE in the log lists the line and
+the kept / dropped docs. A line split across two deliveries with different
+quantities (or any other column differing) still fails the run. Run against
+all 408 raw / archived files, only the 12-03-06 file changed (1374 lines,
+matching its total).
 
 ### Formats
 
