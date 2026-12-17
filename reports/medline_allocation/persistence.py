@@ -77,7 +77,10 @@ def _unspsc_upsert_sql(schema, table):
 
 
 def upsert_unspsc(df, engine, schema, table, unspsc_cols=UNSPSC_COLS):
-    """Upsert the manufacturer/UNSPSC reference rows keyed by material+UOM+qty."""
+    """Upsert the manufacturer/UNSPSC reference rows keyed by material+UOM+qty.
+
+    Rows with a blank UNSPSC Level 3 Number or Name are skipped (see below).
+    """
     upsert_sql = _unspsc_upsert_sql(schema, table)
     df_load = df[unspsc_cols]
 
@@ -90,7 +93,27 @@ def upsert_unspsc(df, engine, schema, table, unspsc_cols=UNSPSC_COLS):
         & (df_load["SalesUOM Code"] != "")
         & (df_load["Material Qty"] != "")
     ].copy()
-    df_load = df_load.drop_duplicates(subset=pk_cols, keep="first")
+
+    # Both UNSPSC columns are NOT NULL in the table, and the file sometimes
+    # leaves them blank for items it carried with a UNSPSC the day before
+    # (2026-12-17: 16 nitrile exam gloves, MDS2583 and others). Such rows are
+    # skipped, so a known item keeps its stored UNSPSC and a new item is added
+    # once a file carries one. Filtered before de-duplication, so a filled row
+    # wins over a blank row for the same material + UOM + qty.
+    has_unspsc = pd.Series(True, index=df_load.index)
+    for col in ["UNSPSC Level 3 Number", "UNSPSC Level 3 Name"]:
+        has_unspsc &= df_load[col].notna() & (df_load[col].astype(str).str.strip() != "")
+    df_skipped = df_load[~has_unspsc].drop_duplicates(subset=pk_cols)
+    df_load = df_load[has_unspsc].drop_duplicates(subset=pk_cols, keep="first")
+    loaded_keys = pd.MultiIndex.from_frame(df_load[pk_cols])
+    df_skipped = df_skipped[
+        ~pd.MultiIndex.from_frame(df_skipped[pk_cols]).isin(loaded_keys)
+    ]
+    if len(df_skipped):
+        print(
+            f"Skipped {len(df_skipped)} material(s) with a blank UNSPSC Level 3 "
+            "(stored UNSPSC kept): " + ", ".join(df_skipped["Material #"])
+        )
 
     records = [
         {

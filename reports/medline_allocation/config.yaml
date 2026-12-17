@@ -48,7 +48,7 @@ database:
     - "IPYCSTRM"
 
 report:
-  version: "1.10"
+  version: "1.11"
   # --------------------  new in v1.4 - 2026-07-15 --------------------
   # - add a desired-DIOH order block (yellow header, report.yellow_header_cols),
   #   populated for every row with an Item number resolved and matched to
@@ -121,6 +121,18 @@ report:
   #   hand from a 2024-09 IPYCSTRM row). Such items are now "Not Matched".
   #   An empty inventory read fails the run.
   # - Net on the 2026-12-09 file, week 202650: matched rows 1,782 -> 1,710.
+  # ---------------------------------------------------------------------
+  # --------------------  new in v1.11 - 2026-12-17 --------------------
+  # - Rows whose "UNSPSC Level 3 Number" or "UNSPSC Level 3 Name" is blank are
+  #   no longer written to the WeeklyAllocUNSPSC reference table (persistence.
+  #   unspsc_table). Both columns are NOT NULL there, so the 2026-12-17 run
+  #   failed: the file left UNSPSC blank for 16 Medline nitrile exam gloves
+  #   (MDS2583-MDS2587, MDS7584-MDS7587, CS and BX "H" packs) that the table
+  #   already held as 42132200 MEDICAL GLOVES AND ACCESSORIES. A known item now
+  #   keeps its stored UNSPSC; a new item is added once a file carries one.
+  #   The skipped materials are listed in the run log.
+  # - Ingestion still reads every row; the report and WeeklyAllocHelper are
+  #   unchanged.
   # ---------------------------------------------------------------------
   output_dir: '\\montefiore.org\centralfiles\data\Procurement PMO\dli2\Medline Allocation'
   file_name_split_token: "Report"
